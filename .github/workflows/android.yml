@@ -124,7 +124,7 @@ jobs:
           # `tauri android build --target` wants the short names (aarch64, armv7, …).
           for target in aarch64 armv7; do
             echo "::group::tauri android build --target $target"
-            (cd app && npx tauri android build --release --target "$target")
+            (cd app && npx tauri android build --target "$target")
             echo "::endgroup::"
             apk="$(find app/gen/android/app/build/outputs/apk -name '*.apk' ! -name '*signed*.apk' | head -1)"
             if [ -z "$apk" ]; then
