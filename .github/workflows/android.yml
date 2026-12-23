@@ -56,16 +56,29 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Android SDK command-line tools
-        uses: android-actions/setup-android@v3
-
-      - name: Android platform + NDK
+      - name: Android SDK + NDK
+        # The GitHub runner ships an Android SDK at /usr/local/lib/android/sdk; its newest
+        # cmdline-tools ask for the preview license interactively (that broke setup-android),
+        # so every sdkmanager call here is fed with `yes`.
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37" "ndk;$NDK_VERSION"
-          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ ! -d "$SDK/cmdline-tools" ]; then
+            mkdir -p "$SDK/cmdline-tools"
+            curl -sSLo /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            unzip -q /tmp/cmdline-tools.zip -d "$SDK/cmdline-tools"
+            mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+          fi
+          SDKMGR="$(find "$SDK/cmdline-tools" -name sdkmanager -type f | sort | tail -1)"
+          yes | "$SDKMGR" --licenses > /dev/null || true
+          yes | "$SDKMGR" "platform-tools" "platforms;android-37" "ndk;$NDK_VERSION" > /dev/null
+          {
+            echo "ANDROID_HOME=$SDK"
+            echo "ANDROID_SDK_ROOT=$SDK"
+            echo "NDK_HOME=$SDK/ndk/$NDK_VERSION"
+            echo "ANDROID_NDK_HOME=$SDK/ndk/$NDK_VERSION"
+          } >> "$GITHUB_ENV"
+          ls "$SDK/ndk/$NDK_VERSION" > /dev/null
 
       - name: Frontend + extension (tauri-build needs app/dist)
         run: |

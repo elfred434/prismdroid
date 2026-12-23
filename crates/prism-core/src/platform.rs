@@ -250,6 +250,28 @@ mod imp {
     }
 }
 
+#[cfg(target_os = "android")]
+mod imp {
+    use super::*;
+
+    pub fn power(action: PowerAction) -> PResult<()> {
+        let _ = action;
+        // Power belongs to the system: an app may neither shut the device down nor suspend it.
+        Err(PlatformError::Unsupported)
+    }
+
+    pub fn set_keep_awake(_on: bool) {
+        // A wake lock would be a JNI call into PowerManager; not wired up in v1. Long downloads
+        // may doze — the queue picks the items up again when the app comes back.
+    }
+
+    pub fn schedule_wake(_unix_secs: i64) -> PResult<()> {
+        // AlarmManager would be the way; not wired up in v1 (the scheduler still runs on ticks
+        // while the app is alive).
+        Err(PlatformError::Unsupported)
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use super::*;
