@@ -60,3 +60,6 @@ opt-level = 2
 drag = { path = "vendor/drag" }
 # Split RAR archives: no read past the end of the next part's name (see its Cargo.toml).
 unrar = { path = "vendor/unrar" }
+# unrar_sys links -lpthread on every non-Windows target; Android's bionic has no
+# libpthread (symbols are in libc), which breaks the Android link. Same crate otherwise.
+unrar_sys = { path = "vendor/unrar_sys" }
