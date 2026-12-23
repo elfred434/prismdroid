@@ -1,4 +1,4 @@
-package dev.prism.manager
+package dev.prism.manager.droid
 
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge

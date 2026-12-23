@@ -3,7 +3,7 @@
   "identifier": "mobile",
   "description": "Capabilities of Prism windows on Android and iOS (no tray, autostart or desktop window chrome)",
   "windows": ["*"],
-  "platforms": ["android", "ios"],
+  "platforms": ["android", "iOS"],
   "permissions": [
     "core:default",
     "dialog:default",

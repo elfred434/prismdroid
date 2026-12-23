@@ -298,6 +298,7 @@ fn claim(app: &AppHandle, kind: &str, labels: &[String]) -> Option<Opening> {
             drop(opening);
             if let Some(w) = app.get_webview_window(&label) {
                 bring_app_forward(app, kind);
+                #[cfg(not(target_os = "android"))]
                 let _ = w.unminimize();
                 let _ = w.show();
                 let _ = w.set_focus();
@@ -318,6 +319,7 @@ pub fn open_tools(app: &AppHandle, request: &serde_json::Value) -> tauri::Result
     if let Some(w) = app.get_webview_window("tools") {
         let _ = app.emit_to("tools", "tools-request", request);
         bring_app_forward(app, "tools");
+        #[cfg(not(target_os = "android"))]
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -356,6 +358,7 @@ pub fn open_send(app: &AppHandle, paths: Vec<std::path::PathBuf>) -> tauri::Resu
             let _ = app.emit_to("send", "send-request", &request);
         }
         bring_app_forward(app, "send");
+        #[cfg(not(target_os = "android"))]
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
@@ -477,6 +480,7 @@ pub fn apply_zoom(app: &AppHandle, zoom: f64) {
 /// progress window, once maximized, opened full screen every time after (#224).
 fn back_to_own_size(w: &WebviewWindow, width: f64, height: f64) {
     if w.is_maximized().unwrap_or(false) {
+        #[cfg(not(target_os = "android"))]
         let _ = w.unmaximize();
     }
     let (Ok(size), Ok(Some(monitor))) = (w.outer_size(), w.current_monitor()) else {
@@ -485,6 +489,7 @@ fn back_to_own_size(w: &WebviewWindow, width: f64, height: f64) {
     let area = monitor.work_area().size;
     if size.width >= area.width / 10 * 9 && size.height >= area.height / 10 * 9 {
         let _ = w.set_size(tauri::LogicalSize::new(width, height));
+        #[cfg(not(target_os = "android"))]
         let _ = w.center();
     }
 }
@@ -534,20 +539,29 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
         )
         .inner_size(width, height)
         .min_inner_size(min_w, min_h)
-        .resizable(sp.resizable)
-        .decorations(
-            app.state::<Core>().settings().appearance.system_title_bar
-                && !matches!(kind, "mini" | "dropzone"),
-        )
-        .transparent(true)
-        // See `add_shadow`. The drop zone is a circle, and a square shadow wouldn't fit it.
-        .shadow(cfg!(target_os = "macos") && kind != "dropzone")
-        .always_on_top(sp.always_on_top)
-        .skip_taskbar(matches!(kind, "mini" | "dropzone"))
-        // Windows: hidden until the page has painted (no white flash). macOS and Linux: shown
-        // right away (see `SHOW_ON_CREATE`). Corner windows are positioned first and shown below.
-        .visible(SHOW_ON_CREATE && !matches!(kind, "mini" | "dropzone"))
-        .focused(!matches!(kind, "mini" | "dropzone"));
+        .resizable(sp.resizable);
+    // Window decorations are a desktop concept; Android always shows the system chrome.
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.decorations(
+        app.state::<Core>().settings().appearance.system_title_bar
+            && !matches!(kind, "mini" | "dropzone"),
+    );
+    let builder = builder.transparent(true);
+    // See `add_shadow`. The drop zone is a circle, and a square shadow wouldn't fit it.
+    // always_on_top / skip_taskbar / focused / center / shadow live in Tauri's
+    // `#[cfg(desktop)]` builder block: skipped on Android, where the system chrome owns all
+    // of that.
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.shadow(cfg!(target_os = "macos") && kind != "dropzone");
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.always_on_top(sp.always_on_top);
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.skip_taskbar(matches!(kind, "mini" | "dropzone"));
+    // Windows: hidden until the page has painted (no white flash). macOS and Linux: shown
+    // right away (see `SHOW_ON_CREATE`). Corner windows are positioned first and shown below.
+    let builder = builder.visible(SHOW_ON_CREATE && !matches!(kind, "mini" | "dropzone"));
+    #[cfg(not(target_os = "android"))]
+    let builder = builder.focused(!matches!(kind, "mini" | "dropzone"));
     // HTML5 drag & drop (links from the browser) instead of Tauri's file-only handler, except in
     // the Tools and Prism Send windows: files dropped there need their paths, which only Tauri's
     // handler gives.
@@ -556,6 +570,7 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
     } else {
         builder.disable_drag_drop_handler()
     };
+    #[cfg(not(target_os = "android"))]
     let builder = if matches!(kind, "mini" | "dropzone") {
         builder
     } else {
@@ -565,6 +580,9 @@ fn create(app: &AppHandle, kind: &str, label: &str, route: &str) -> tauri::Resul
     if zoom != 1.0 {
         let _ = window.set_zoom(zoom);
     }
+    // "Always on top until focused" is a desktop window manager behaviour (the mini window
+    // sits above the page until you click it); Android keeps its own z-order.
+    #[cfg(not(target_os = "android"))]
     if TOP_UNTIL_FOCUSED.contains(&kind) {
         let w = window.clone();
         window.on_window_event(move |e| {
@@ -687,7 +705,8 @@ const DISPOSE_AFTER: Duration = Duration::from_millis(800);
 pub fn dispose(window: &WebviewWindow) {
     // Windows: the next window of its kind opens where this one was last; a maximized one left
     // the screen's top left corner, and the next one opened there, small.
-    if cfg!(windows) && window.is_maximized().unwrap_or(false) {
+    #[cfg(windows)]
+    if window.is_maximized().unwrap_or(false) {
         let _ = window.hide();
         let _ = window.unmaximize();
     }
@@ -755,6 +774,7 @@ pub fn show_main(app: &AppHandle) {
             create_main(app, true);
         }
         Some(w) => {
+            #[cfg(not(target_os = "android"))]
             let _ = w.unminimize();
             let _ = w.show();
             let _ = w.set_focus();
@@ -970,11 +990,9 @@ fn create_main(app: &AppHandle, show: bool) {
                 .ok_or(tauri::Error::WindowNotFound)?;
             let builder = WebviewWindowBuilder::from_config(&app, &config)?;
             // Linux (#236): with the title bar the setting asks for, from the start.
-            let builder = if cfg!(target_os = "linux") {
-                builder.decorations(main_title_bar(&app))
-            } else {
-                builder
-            };
+            // (No decoration API on Android: the builder is used as it comes.)
+            #[cfg(target_os = "linux")]
+            let builder = builder.decorations(main_title_bar(&app));
             builder.build()
         })();
         CREATING_MAIN.store(false, Ordering::SeqCst);

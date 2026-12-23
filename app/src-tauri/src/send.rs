@@ -114,7 +114,11 @@ fn on_event(app: &AppHandle, e: SendEvent) {
             if let Some(w) = app.get_webview_window("send")
                 && !w.is_focused().unwrap_or(false)
             {
+                // Attention-bounce is a desktop window manager feature; not on Android.
+                #[cfg(not(target_os = "android"))]
                 let _ = w.request_user_attention(Some(tauri::UserAttentionType::Informational));
+                #[cfg(target_os = "android")]
+                let _ = &w;
             }
         }
         _ => {}

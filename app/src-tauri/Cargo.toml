@@ -11,6 +11,13 @@ default-run = "prism"
 name = "prism"
 path = "src/main.rs"
 
+# Tauri mobile loads the app as a shared library (the generated TauriActivity calls
+# System.loadLibrary("prism_app_lib")); desktop keeps using the `prism` binary.
+[lib]
+name = "prism_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+path = "src/lib.rs"
+
 [build-dependencies]
 tauri-build = { version = "2.7", features = [] }
 
@@ -19,7 +26,9 @@ prism-core = { workspace = true }
 prism-native-host = { path = "../../crates/prism-native-host" }
 prism-torrent = { path = "../../crates/prism-torrent" }
 prism-send = { path = "../../crates/prism-send" }
-tauri = { version = "2.12", features = ["image-png"] }
+# macos-private-api stays in the base features: tauri-build checks it against
+# tauri.conf.json's macOSPrivateApi flag (it is cfg(macos)-gated code, inert on Android).
+tauri = { version = "2.12", features = ["image-png", "macos-private-api"] }
 tauri-plugin-notification = "2.6"
 tauri-plugin-dialog = "2.8"
 tauri-plugin-opener = "2.7"

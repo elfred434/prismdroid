@@ -3,7 +3,7 @@
   "identifier": "default",
   "description": "Capabilities of all Prism windows (desktop)",
   "windows": ["*"],
-  "platforms": ["windows", "macos", "linux"],
+  "platforms": ["windows", "macOS", "linux"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
