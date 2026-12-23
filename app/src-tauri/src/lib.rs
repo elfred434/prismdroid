@@ -49,6 +49,10 @@ fn leave_windows_folder() {
     }
 }
 
+/// Entry point. On Android/iOS the `mobile_entry_point` attribute exports the JNI/symbols
+/// the generated `TauriActivity` calls after `System.loadLibrary("prism_app_lib")`; the
+/// CLI validates their presence in the .so. Desktop just calls this from `main.rs`.
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Linux: WebKitGTK picks its renderer itself (#36, #41, #44). Prism 1.1.8–1.2.2 forced the
     // previous one (WEBKIT_DISABLE_DMABUF_RENDERER=1) for less memory, which left windows empty,
