@@ -57,30 +57,33 @@ jobs:
           java-version: 17
 
       - name: Android SDK + NDK
-        # The GitHub runner ships an Android SDK at /usr/local/lib/android/sdk; its newest
-        # cmdline-tools ask for the preview license interactively (that broke setup-android),
-        # so every sdkmanager call here is fed with `yes`.
+        # Use our own recent cmdline-tools (the runner's copy is older than the API 37
+        # packages), feed every license prompt with `yes`, and keep sdkmanager's output
+        # visible so a failure says which package it was.
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          if [ ! -d "$SDK/cmdline-tools" ]; then
-            mkdir -p "$SDK/cmdline-tools"
+          CLT="$SDK/prism-cmdline-tools"
+          if [ ! -d "$CLT/latest" ]; then
+            mkdir -p "$CLT"
             curl -sSLo /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-            unzip -q /tmp/cmdline-tools.zip -d "$SDK/cmdline-tools"
-            mv "$SDK/cmdline-tools/cmdline-tools" "$SDK/cmdline-tools/latest"
+            unzip -q /tmp/cmdline-tools.zip -d "$CLT"
+            mv "$CLT/cmdline-tools" "$CLT/latest"
           fi
-          SDKMGR="$(find "$SDK/cmdline-tools" -name sdkmanager -type f | sort | tail -1)"
-          yes | "$SDKMGR" --licenses > /dev/null || true
+          SDKMGR="$CLT/latest/bin/sdkmanager"
+          echo "sdkmanager: $SDKMGR"
+          yes | "$SDKMGR" --sdk_root="$SDK" --licenses > /dev/null || true
           # API 37 ships as the dotted package "platforms;android-37.0" (there is no
           # plain "platforms;android-37"); AGP resolves compileSdk 37 against it.
-          yes | "$SDKMGR" "platform-tools" "platforms;android-37.0" "ndk;$NDK_VERSION" > /dev/null
+          yes | "$SDKMGR" --sdk_root="$SDK" "platform-tools" "platforms;android-37.0" "ndk;$NDK_VERSION"
+          ls "$SDK/platforms"
+          ls "$SDK/ndk/$NDK_VERSION" > /dev/null
           {
             echo "ANDROID_HOME=$SDK"
             echo "ANDROID_SDK_ROOT=$SDK"
             echo "NDK_HOME=$SDK/ndk/$NDK_VERSION"
             echo "ANDROID_NDK_HOME=$SDK/ndk/$NDK_VERSION"
           } >> "$GITHUB_ENV"
-          ls "$SDK/ndk/$NDK_VERSION" > /dev/null
 
       - name: Frontend + extension (tauri-build needs app/dist)
         run: |
