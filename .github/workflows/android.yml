@@ -124,9 +124,15 @@ jobs:
           # `tauri android build --target` wants the short names (aarch64, armv7, …).
           for target in aarch64 armv7; do
             echo "::group::tauri android build --target $target"
+            # Fresh jniLibs per ABI so each universal APK carries only this target's lib
+            # (BuildTask symlinks libprism_app_lib.so into jniLibs/<abi> and the dirs
+            # would otherwise accumulate across iterations).
+            rm -rf app/src-tauri/gen/android/app/src/main/jniLibs
             (cd app && npx tauri android build --target "$target")
             echo "::endgroup::"
-            apk="$(find app/gen/android/app/build/outputs/apk -name '*.apk' ! -name '*signed*.apk' | head -1)"
+            # AGP writes app-<flavor>-release-unsigned.apk under gen/android (inside
+            # src-tauri); the name filter must match "unsigned" without excluding it.
+            apk="$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk' | head -1)"
             if [ -z "$apk" ]; then
               echo "::error::no APK produced for $target"
               exit 1
