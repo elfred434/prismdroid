@@ -57,27 +57,36 @@ jobs:
           java-version: 17
 
       - name: Android SDK + NDK
-        # Use our own recent cmdline-tools (the runner's copy is older than the API 37
-        # packages), feed every license prompt with `yes`, and keep sdkmanager's output
-        # visible so a failure says which package it was.
+        # Install the needed packages from the official zips directly: the runner's
+        # sdkmanager dies silently right after unzipping the NDK, and direct zips skip
+        # the interactive license dance entirely. platform-tools ship with the runner.
+        # API 37 only exists as the dotted package dir "android-37.0"; AGP resolves
+        # compileSdk 37 against it.
         run: |
           set -euo pipefail
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          CLT="$SDK/prism-cmdline-tools"
-          if [ ! -d "$CLT/latest" ]; then
-            mkdir -p "$CLT"
-            curl -sSLo /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-            unzip -q /tmp/cmdline-tools.zip -d "$CLT"
-            mv "$CLT/cmdline-tools" "$CLT/latest"
+          mkdir -p "$SDK/platforms" "$SDK/ndk"
+          if [ ! -d "$SDK/platform-tools" ]; then
+            curl -sSLo /tmp/platform-tools.zip https://dl.google.com/android/repository/platform-tools-latest-linux.zip
+            unzip -q /tmp/platform-tools.zip -d "$SDK"
           fi
-          SDKMGR="$CLT/latest/bin/sdkmanager"
-          echo "sdkmanager: $SDKMGR"
-          yes | "$SDKMGR" --sdk_root="$SDK" --licenses > /dev/null || true
-          # API 37 ships as the dotted package "platforms;android-37.0" (there is no
-          # plain "platforms;android-37"); AGP resolves compileSdk 37 against it.
-          yes | "$SDKMGR" --sdk_root="$SDK" "platform-tools" "platforms;android-37.0" "ndk;$NDK_VERSION"
+          if [ ! -d "$SDK/platforms/android-37.0" ]; then
+            echo "Installing platform android-37.0..."
+            curl -sSLo /tmp/platform.zip https://dl.google.com/android/repository/platform-37.0_r02.zip
+            rm -rf /tmp/platform-x && mkdir -p /tmp/platform-x
+            unzip -q /tmp/platform.zip -d /tmp/platform-x
+            DIR="$(find /tmp/platform-x -maxdepth 1 -mindepth 1 -type d | head -1)"
+            mv "$DIR" "$SDK/platforms/android-37.0"
+          fi
+          if [ ! -d "$SDK/ndk/$NDK_VERSION" ]; then
+            echo "Installing NDK $NDK_VERSION (664 MB download)..."
+            curl -sSLo /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r27-linux.zip
+            rm -rf /tmp/ndk-x && mkdir -p /tmp/ndk-x
+            unzip -q /tmp/ndk.zip -d /tmp/ndk-x
+            mv /tmp/ndk-x/android-ndk-r27 "$SDK/ndk/$NDK_VERSION"
+          fi
           ls "$SDK/platforms"
-          ls "$SDK/ndk/$NDK_VERSION" > /dev/null
+          test -x "$SDK/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           {
             echo "ANDROID_HOME=$SDK"
             echo "ANDROID_SDK_ROOT=$SDK"
