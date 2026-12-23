@@ -1,0 +1,129 @@
+name: Android APK
+
+# The Android port builds here: Rust (aarch64 + armv7) → Tauri → Gradle → signed APK.
+# Signing uses the repository secrets below so every build carries the same signature
+# (no "conflicting package" / signature-mismatch failures between CI builds).
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  # Same NDK the Tauri android template was generated with (gen/android).
+  NDK_VERSION: "27.0.12077973"
+  # UnRAR's C++ picks its `lutimes()` branch on Linux-shaped targets, but Android's bionic
+  # has no lutimes — `UNIX_TIME_NS` switches it to utimensat(), which bionic does have.
+  CXXFLAGS: "-DUNIX_TIME_NS"
+
+jobs:
+  apk:
+    name: Build and sign APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node 20 (frontend + Tauri CLI)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Rust stable + Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Java 17 (Gradle)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Android SDK command-line tools
+        uses: android-actions/setup-android@v3
+
+      - name: Android platform + NDK
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platform-tools" "platforms;android-37" "ndk;$NDK_VERSION"
+          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Frontend + extension (tauri-build needs app/dist)
+        run: |
+          set -euo pipefail
+          npm ci --prefix app
+          npm ci --prefix extension
+          npm run build --prefix app
+          npm run build --prefix extension
+
+      - name: Build and sign APKs (arm64 + armv7)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${KEYSTORE_PASSWORD:-}" ] || [ -z "${KEY_ALIAS:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; then
+            echo "::error::Missing signing secrets. Add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/prismdroid.jks"
+          APKSIGNER="$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner -type f | sort | tail -1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found in the SDK build-tools"
+            exit 1
+          fi
+          mkdir -p dist
+          for target in aarch64-linux-android armv7-linux-androideabi; do
+            echo "::group::tauri android build --target $target"
+            (cd app && npx tauri android build --release --target "$target")
+            echo "::endgroup::"
+            apk="$(find app/gen/android/app/build/outputs/apk -name '*.apk' ! -name '*signed*.apk' | head -1)"
+            if [ -z "$apk" ]; then
+              echo "::error::no APK produced for $target"
+              exit 1
+            fi
+            short="${target%%-linux*}"
+            out="dist/prismdroid-${short}.apk"
+            "$APKSIGNER" sign \
+              --ks "$RUNNER_TEMP/prismdroid.jks" \
+              --ks-pass "pass:$KEYSTORE_PASSWORD" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --key-pass "pass:$KEY_PASSWORD" \
+              --out "$out" "$apk"
+            "$APKSIGNER" verify --print-certs "$out" | sed -n '1,3p'
+          done
+          ls -la dist/
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: prismdroid-apk
+          path: dist/*.apk
+          if-no-files-found: error
+
+      - name: Attach APKs to the release (tags v*)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk

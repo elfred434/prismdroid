@@ -1,0 +1,20 @@
+/target
+**/node_modules
+**/dist
+# The generated desktop scaffolding stays out; the Android project is committed.
+/app/src-tauri/gen/*
+!/app/src-tauri/gen/android/
+/app/src-tauri/target
+/extension/build
+/packaging/out
+*.prismpart
+.DS_Store
+Thumbs.db
+/.vite
+*.log
+!docs/research/**/*.log
+/dist-release
+/app/src-tauri/binaries
+
+# Rendered films ship as release assets (too large for git)
+/marketing/video/*.mp4
